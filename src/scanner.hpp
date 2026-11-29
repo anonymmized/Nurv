@@ -7,6 +7,12 @@
 #include <string>
 #include <system_error>
 #include <optional>
+#include <filesystem>
+#include <mutex>
+#include <queue>
+#include <condition_variable>
+#include <exception>
+#include <cstddef>
 
 struct ScanError {
     std::filesystem::path error_path;

@@ -6,6 +6,7 @@
 #include <queue>
 #include <functional>
 #include <filesystem>
+#include <iostream>
 
 namespace {
     std::optional<FileEntry> getFileEntry(const std::filesystem::directory_entry& entry, std::error_code& ec) {
@@ -22,32 +23,42 @@ namespace {
         }
         return file;
     }
-
+// add function to process error_code argument
     ScanResult walkthroughDir(const std::string& targetDir) {
-        if (!std::filesystem::is_directory(targetDir)) {
-            throw std::invalid_argument("The target path " + targetDir + " is not a directory");
-        }
         ScanResult scanResult;
         std::filesystem::path fs_dir = targetDir;
         std::error_code out_ec;
         std::filesystem::directory_iterator it(fs_dir, out_ec);
+        if (out_ec) {
+            scanResult.errors.push_back({fs_dir, out_ec});
+            return scanResult;
+        }
         std::filesystem::directory_iterator end;
         while (it != end) {
             const auto& entry = *it;
             std::error_code in_ec;
-            if (entry.is_directory()) {
+            bool isDir = entry.is_directory(in_ec);
+            if (in_ec) {
+                scanResult.errors.push_back({entry.path(), in_ec});
+            } else if (isDir) {
                 scanResult.found_dirs.push_back(entry.path());
-            } else if {
-                auto file = getFileEntry(entry, in_ec);
-                if (file.has_value()) {
-                    scanResult.found.push_back(file.value());
-                } else {
+            } else {
+                bool isFile = entry.is_regular_file(in_ec);
+                if (in_ec) {
                     scanResult.errors.push_back({entry.path(), in_ec});
-                }
-            }
+                } else if (isFile) {
+                    auto file = getFileEntry(entry, in_ec);
+                    if (file.has_value()) {
+                        scanResult.found.push_back(file.value());
+                    } else {
+                        scanResult.errors.push_back({fs_dir, out_ec});
+                    }
+                } 
+            } 
             it.increment(out_ec);
             if (out_ec) {
-                scanResult.errors.push_back({entry.path(), out_ec});
+                scanResult.errors.push_back({fs_dir, out_ec});
+                break;
             }
         }
         return scanResult;
@@ -56,33 +67,51 @@ namespace {
 
 void scan_once(NeedsForScan& data) {
     while (true) {
-        std::string targetDir;
-        {
-            std::unique_lock<std::mutex> lock(data.queue_mtx);
-            data.cv.wait(lock, [&] { return !data.tasks.empty() || data.activeWorkers == 0; });
-            if (data.tasks.empty()) {
-                break;
+        bool hasTask = false;
+        try {
+            std::string targetDir;
+            {
+                std::unique_lock<std::mutex> lock(data.queue_mtx);
+                data.cv.wait(lock, [&] { return data.stop || !data.tasks.empty() || data.activeWorkers == 0; });
+                if (data.stop || data.tasks.empty()) {
+                    break;
+                }
+                targetDir = data.tasks.front();
+                data.tasks.pop();
+                ++data.activeWorkers;
+                hasTask = true;
             }
-            targetDir = data.tasks.front();
-            data.tasks.pop();
-            ++data.activeWorkers;
-        }
-        auto scanResult = walkthroughDir(targetDir);
-        {
-            std::lock_guard<std::mutex> lock(data.errors_mtx);
-            data.errors.insert(data.errors.end(), scanResult.begin(), scanResult.end());
-        }
-        {
-            std::lock_guard<std::mutex> lock(data.final_mtx);
-            data.final_vec.insert(data.final_vec.end(), scanResult.found.begin(), scanResult.found.end());
-        }
+            auto scanResult = walkthroughDir(targetDir);
+            {
+                std::lock_guard<std::mutex> lock(data.errors_mtx);
+                data.errors.insert(data.errors.end(), scanResult.errors.begin(), scanResult.errors.end());
+            }
+            {
+                std::lock_guard<std::mutex> lock(data.final_mtx);
+                data.final_vec.insert(data.final_vec.end(), scanResult.found.begin(), scanResult.found.end());
+            }
 
-        {
-            std::lock_guard<std::mutex> lock(data.queue_mtx);
-            for (const auto& dir : scanResult.found_dirs) {
-                data.tasks.push(dir);
+            {
+                std::lock_guard<std::mutex> lock(data.queue_mtx);
+                for (const auto& dir : scanResult.found_dirs) {
+                    data.tasks.push(dir);
+                }
+                --data.activeWorkers;
+                hasTask = false;
             }
-            --data.activeWorkers;
+        } catch (...) {
+         {
+            std::lock_guard<std::mutex> lock(data.queue_mtx);
+            if (!data.fatalError) {
+                data.fatalError = std::current_exception();
+            }
+            data.stop = true;
+            if (hasTask) {
+                --data.activeWorkers;
+            }
+         }
+         data.cv.notify_all();
+         return;
         }
         data.cv.notify_all();
     }
@@ -104,8 +133,11 @@ std::vector<FileEntry> scan(const std::vector<std::string>& targetDirectories) {
     for (auto& thread : threads) {
         thread.join();
     }
+    if (nfs.fatalError) {
+        std::rethrow_exception(nfs.fatalError);
+    }
     for (const auto& error : nfs.errors) {
-        std::cerr << "[ERROR] " << error.path() << ": " << error.error.message() << '\n';
+        std::cerr << "[ERROR] " << error.error_path << ": " << error.error.message() << '\n';
     }
     return std::move(nfs.final_vec);
 }
