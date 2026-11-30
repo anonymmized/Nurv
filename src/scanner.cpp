@@ -23,41 +23,49 @@ namespace {
         }
         return file;
     }
-// add function to process error_code argument
+
+    bool recordError(const std::error_code& ec, const std::filesystem::path& error_path, std::vector<ScanError>& errors) {
+        if (ec) {
+            errors.push_back({error_path, ec});
+            return true;
+        }
+        return false;
+    }
+
     ScanResult walkthroughDir(const std::string& targetDir) {
         ScanResult scanResult;
         std::filesystem::path fs_dir = targetDir;
         std::error_code out_ec;
         std::filesystem::directory_iterator it(fs_dir, out_ec);
-        if (out_ec) {
-            scanResult.errors.push_back({fs_dir, out_ec});
+        if (recordError(out_ec, fs_dir, scanResult.errors)) {
             return scanResult;
         }
         std::filesystem::directory_iterator end;
         while (it != end) {
             const auto& entry = *it;
             std::error_code in_ec;
-            bool isDir = entry.is_directory(in_ec);
-            if (in_ec) {
-                scanResult.errors.push_back({entry.path(), in_ec});
-            } else if (isDir) {
-                scanResult.found_dirs.push_back(entry.path());
-            } else {
-                bool isFile = entry.is_regular_file(in_ec);
-                if (in_ec) {
-                    scanResult.errors.push_back({entry.path(), in_ec});
-                } else if (isFile) {
-                    auto file = getFileEntry(entry, in_ec);
-                    if (file.has_value()) {
-                        scanResult.found.push_back(file.value());
-                    } else {
-                        scanResult.errors.push_back({fs_dir, out_ec});
-                    }
+            bool isSymLink = entry.is_symlink(in_ec);
+            if (recordError(in_ec, entry.path(), scanResult.errors)) {
+            } else if (!isSymLink) {
+                bool isDir = entry.is_directory(in_ec);
+                if (recordError(in_ec, entry.path(), scanResult.errors)) {
+                } else if (isDir) {
+                    scanResult.found_dirs.push_back(entry.path());
+                } else {
+                    bool isFile = entry.is_regular_file(in_ec);
+                    if (recordError(in_ec, entry.path(), scanResult.errors)) {
+                    } else if (isFile) {
+                        auto file = getFileEntry(entry, in_ec);
+                        if (file.has_value()) {
+                            scanResult.found.push_back(file.value());
+                        } else {
+                            scanResult.errors.push_back({entry.path(), in_ec});
+                        }
+                    } 
                 } 
-            } 
+            }
             it.increment(out_ec);
-            if (out_ec) {
-                scanResult.errors.push_back({fs_dir, out_ec});
+            if (recordError(out_ec, fs_dir, scanResult.errors)) {
                 break;
             }
         }
@@ -127,8 +135,20 @@ std::vector<FileEntry> scan(const std::vector<std::string>& targetDirectories) {
     for (const auto& targetDir : targetDirectories) {
         nfs.tasks.push(targetDir);
     }
-    for (size_t i = 0; i < threadCount; i++) {
-        threads.emplace_back(scan_once, std::ref(nfs));
+    try {
+        for (size_t i = 0; i < threadCount; i++) {
+            threads.emplace_back(scan_once, std::ref(nfs));
+        }
+    } catch (...) {
+        {
+            std::lock_guard<std::mutex> lock(nfs.queue_mtx);
+            nfs.stop = true;
+        }
+        nfs.cv.notify_all();
+        for (auto& thread : threads) {
+            thread.join();
+        }
+        throw;
     }
     for (auto& thread : threads) {
         thread.join();
