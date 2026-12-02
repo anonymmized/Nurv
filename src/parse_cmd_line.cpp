@@ -1,7 +1,9 @@
 #include "parse_cmd_line.hpp"
 
 #include <unordered_map>
+#include <system_error>
 #include <filesystem>
+#include <charconv>
 #include <iostream>
 #include <string>
 
@@ -22,9 +24,9 @@ ParsedCmd parseCommandLine(int argc, char** argv) {
         {"--scan", Arguments::Scan},
         {"-sc", Arguments::Scan},
         {"--search", Arguments::Search},
-        {"--sr", Arguments::Search},
+        {"-sr", Arguments::Search},
         {"-h", Arguments::Help},
-        {"--help", Arguments::Help}
+        {"--help", Arguments::Help},
     };
     auto it = commands.find(argv[1]);
     if (it == commands.end()) {
@@ -44,11 +46,32 @@ ParsedCmd parseCommandLine(int argc, char** argv) {
     }
     if (argc >= 3 && cmd.argument == Arguments::Scan) {
         for (int i = 2; i < argc; i++) {
+            std::string arg = argv[i];
+            if (arg == "--threads" || arg == "-th") {
+                if (i+1 >= argc) {
+                    throw std::invalid_argument("Number of threads missing");
+                }
+                if (cmd.threads_to_run.has_value()) {
+                    throw std::invalid_argument("Duplicate threads argument");
+                }
+                std::string possible_arg = argv[++i];
+                size_t threads_count;
+                auto [ptr, ec] = std::from_chars(possible_arg.data(), possible_arg.data() + possible_arg.size(), threads_count);
+                if (ec == std::errc{} && ptr == possible_arg.data() + possible_arg.size() && threads_count > 0) {
+                    cmd.threads_to_run = threads_count;
+                } else {
+                    throw std::invalid_argument("Incorrect number");
+                }
+                continue;
+            }
             std::filesystem::path target = std::string(argv[i]);
             if (!std::filesystem::exists(target)) {
                 throw std::invalid_argument("The path " + std::string(argv[i]) + " not found");
             }
             cmd.targetDirectory.push_back(std::string(argv[i]));
+        }
+        if (cmd.targetDirectory.empty()) {
+            throw std::invalid_argument("No directories specified");
         }
     } else if (argc > 3 && cmd.argument == Arguments::Search) {
         SearchFlags flags;

@@ -13,6 +13,7 @@
 #include <condition_variable>
 #include <exception>
 #include <cstddef>
+#include <unordered_set>
 
 struct ScanError {
     std::filesystem::path error_path;
@@ -28,6 +29,7 @@ struct ScanResult {
 struct NeedsForScan {
     std::vector<FileEntry> final_vec;
     std::queue<std::filesystem::path> tasks;
+    std::unordered_set<std::filesystem::path> visited;
     std::vector<ScanError> errors;
     std::mutex final_mtx;
     std::mutex queue_mtx;
@@ -39,4 +41,4 @@ struct NeedsForScan {
     bool stop = false;
 };
 
-std::vector<FileEntry> scan(const std::vector<std::string>& targetDirectories);
+std::vector<FileEntry> scan(const std::vector<std::string>& targetDirectories, const std::optional<size_t>& threads_to_run);

@@ -102,7 +102,9 @@ void scan_once(NeedsForScan& data) {
             {
                 std::lock_guard<std::mutex> lock(data.queue_mtx);
                 for (const auto& dir : scanResult.found_dirs) {
-                    data.tasks.push(dir);
+                    if (data.visited.insert(dir).second) {
+                        data.tasks.push(dir);
+                    }
                 }
                 --data.activeWorkers;
                 hasTask = false;
@@ -125,7 +127,7 @@ void scan_once(NeedsForScan& data) {
     }
 }
 
-std::vector<FileEntry> scan(const std::vector<std::string>& targetDirectories) {
+std::vector<FileEntry> scan(const std::vector<std::string>& targetDirectories, const std::optional<size_t>& threads_to_run) {
     NeedsForScan nfs;
     std::vector<std::thread> threads;
     std::size_t threadCount = std::thread::hardware_concurrency();
@@ -133,7 +135,14 @@ std::vector<FileEntry> scan(const std::vector<std::string>& targetDirectories) {
         threadCount = 4;
     }
     for (const auto& targetDir : targetDirectories) {
-        nfs.tasks.push(targetDir);
+        std::error_code ec;
+        auto dir = std::filesystem::canonical(targetDir, ec);
+        if (recordError(ec, targetDir, nfs.errors)) {
+            continue;
+        }
+        if (nfs.visited.insert(dir).second) {
+            nfs.tasks.push(targetDir);
+        }
     }
     try {
         for (size_t i = 0; i < threadCount; i++) {

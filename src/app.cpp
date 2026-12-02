@@ -45,7 +45,7 @@ void App::processAllSearches(const std::vector<FileEntry>& loaded) {
 
 void App::run() {
     if (cmd.argument == Arguments::Scan) {
-        std::vector<FileEntry> scanned = scan(cmd.targetDirectory);
+        std::vector<FileEntry> scanned = scan(cmd.targetDirectory, cmd.thread_to_run);
         if (scanned.empty()) {
             throw std::runtime_error("There is no files in directory");
         }
