@@ -4,7 +4,9 @@
 #include <vector>
 #include <string>
 #include <cctype>
+#include <limits>
 #include <cstdint>
+#include <stdexcept>
 
 namespace {
     enum class ComparisonType {
@@ -58,18 +60,23 @@ namespace {
         for (char& c : unit) {
             c = std::tolower(static_cast<unsigned char>(c));
         }
+        std::uintmax_t multiplier = 1;
         if (unit.empty() || unit == "b") {
             return num_in_bytes;
         } else if (unit == "kb") {
-            num_in_bytes *= 1024;
+            multiplier = 1024;
         } else if (unit == "mb") {
-            num_in_bytes *= 1024 * 1024;
+            multiplier = 1024 * 1024;
         } else if (unit == "gb") {
-            num_in_bytes *= 1024ull * 1024ull * 1024ull;
+            multiplier = 1024ull * 1024ull * 1024ull;
         } else {
             throw std::invalid_argument("Invalid size format. Use: >100, >100B, >100KB, >100MB, >100GB");
         }
-        return num_in_bytes;
+        auto maxValue = std::numeric_limits<std::uintmax_t>::max();
+        if (num_in_bytes > maxValue / multiplier) {
+            throw std::overflow_error("Too big value");
+        }
+        return num_in_bytes * multiplier;
     }
 
     ComparisonOperator getOperator(const std::string& in_str) {
@@ -107,8 +114,8 @@ namespace {
 };
 
 std::vector<FileEntry> searchByName(const std::vector<FileEntry>& files, const std::string& targetName) {
-    if (files.empty()) {
-        throw std::runtime_error("Scanned directory is empty");
+    if (targetName.empty()) {
+        throw std::invalid_argument("Name cannot be empty");
     }
     std::vector<FileEntry> finalFiles;
     for (const auto& file : files) {
@@ -121,9 +128,6 @@ std::vector<FileEntry> searchByName(const std::vector<FileEntry>& files, const s
 }
 
 std::vector<FileEntry> searchByExtension(const std::vector<FileEntry>& files, const std::string& targetExtension) {
-    if (files.empty()) {
-        throw std::runtime_error("Scanned directory is empty");
-    }
     std::string extension = targetExtension;
     if (extension.empty()) {
         throw std::invalid_argument("Extension cannot be empty");
@@ -141,9 +145,9 @@ std::vector<FileEntry> searchByExtension(const std::vector<FileEntry>& files, co
 }
 
 std::vector<FileEntry> searchBySize(const std::vector<FileEntry>& files, const std::string& targetSize) {
-    if (files.empty()) {
-        throw std::runtime_error("Scanned directory is empty");
-    }
+    if (targetSize.empty()) {
+        throw std::invalid_argument("Size cannot be empty");
+    } 
     ComparisonOperator comp_op = getOperator(targetSize);
     std::vector<FileEntry> finalFiles;
     for (const auto& file : files) {
@@ -173,8 +177,8 @@ std::vector<FileEntry> searchBySize(const std::vector<FileEntry>& files, const s
 }
 
 std::vector<FileEntry> searchByPath(const std::vector<FileEntry>& files, const std::string& targetPath) {
-    if (files.empty()) {
-        throw std::runtime_error("Scanned directory is empty");
+    if (targetPath.empty()) {
+        throw std::invalid_argument("Path cannot be empty");
     }
     std::vector<FileEntry> finalFiles;
     for (const auto& file : files) {

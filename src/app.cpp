@@ -9,14 +9,21 @@
 #include <chrono>
 #include <utility>
 #include <iostream>
+#include <filesystem>
+#include <unordered_set>
 
 namespace {
     template <typename SearchFunction>
     std::vector<FileEntry> processSearch(const std::vector<FileEntry>& files, const std::vector<std::string>& targets, SearchFunction searchFunction) {
         std::vector<FileEntry> finalFound;
+        std::unordered_set<std::filesystem::path> visited;
         for (const auto& target : targets) {
-            std::vector<FileEntry> found = searchFunction(files, target);
-            finalFound.insert(finalFound.end(), found.begin(), found.end());
+            auto found = searchFunction(files, target);
+            for (auto& file : found) {
+                if (visited.insert(file.file_path).second) {
+                    finalFound.push_back(std::move(file));
+                }
+            }
         }
         return finalFound;
     }
