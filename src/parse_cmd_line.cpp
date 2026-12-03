@@ -3,16 +3,18 @@
 #include <unordered_map>
 #include <system_error>
 #include <filesystem>
+#include <stdexcept>
 #include <charconv>
 #include <iostream>
 #include <string>
 
 namespace {
-    struct SearchFlags {
-        bool names = false;
-        bool extensions = false;
-        bool path = false;
-        bool size = false;
+    enum class SearchFilter {
+        None,
+        Name,
+        Extension,
+        Path,
+        Size
     };
 };
 
@@ -41,7 +43,7 @@ ParsedCmd parseCommandLine(int argc, char** argv) {
         throw std::invalid_argument("Usage: nurv --scan <path>");
     }
     if (cmd.argument == Arguments::Search && argc < 3) {
-        throw std::invalid_argument("Usage: nurv --search <target_file>");
+        throw std::invalid_argument("Usage: nurv --search <filter> <value>");
     }
     if (argc >= 3 && cmd.argument == Arguments::Scan) {
         for (int i = 2; i < argc; i++) {
@@ -64,54 +66,65 @@ ParsedCmd parseCommandLine(int argc, char** argv) {
                 continue;
             }
             std::filesystem::path target = std::string(argv[i]);
-            if (!std::filesystem::exists(target)) {
-                throw std::invalid_argument("The path " + std::string(argv[i]) + " not found");
+            std::error_code ec;
+            bool isDir = std::filesystem::is_directory(target, ec);
+            if (ec) {
+                throw std::filesystem::filesystem_error("Failed to check directory", target, ec);
+            }
+            if (!isDir) {
+                throw std::invalid_argument("Not a directory: " + target.string());
             }
             cmd.targetDirectory.push_back(std::string(argv[i]));
         }
         if (cmd.targetDirectory.empty()) {
             throw std::invalid_argument("No directories specified");
         }
-    } else if (argc > 3 && cmd.argument == Arguments::Search) {
-        SearchFlags flags;
+    } else if (cmd.argument == Arguments::Search) {
+        static const std::unordered_map<std::string, SearchFilter> filters = {
+            {"--name", SearchFilter::Name},
+            {"--ext", SearchFilter::Extension},
+            {"--path", SearchFilter::Path},
+            {"--size", SearchFilter::Size}
+        };
+        bool hasValue = false;
+        SearchFilter current = SearchFilter::None;
         for (int i = 2; i < argc; i++) {
-            if (std::string(argv[i]) == "--name") {
-                flags.names = true;
-                flags.extensions = false;
-                flags.path = false;
-                flags.size = false;
+            std::string arg = argv[i];
+            auto it = filters.find(arg);
+            if (it != filters.end()) {
+                if (current != SearchFilter::None && !hasValue) {
+                    throw std::invalid_argument("Filter value missing");
+                }
+                current = it->second;
+                hasValue = false;
                 continue;
-            } else if (std::string(argv[i]) == "--ext") {
-                flags.extensions = true;
-                flags.names = false;
-                flags.path = false;
-                flags.size = false;
-                continue;
-            } else if (std::string(argv[i]) == "--size") {
-                flags.size = true;
-                flags.extensions = false;
-                flags.path = false;
-                flags.names = false;
-                continue;
-            } else if (std::string(argv[i]) == "--path") {
-                flags.path = true;
-                flags.extensions = false;
-                flags.size = false;
-                flags.names = false;
-                continue;
-            } 
-            if (flags.names) {
-                cmd.names_to_find.push_back(std::string(argv[i]));
             }
-            if (flags.extensions) {
-                cmd.extensions_to_find.push_back(std::string(argv[i]));
+            if (arg.starts_with("-")) {
+                throw std::invalid_argument("Unknown search flag: " + arg);
             }
-            if (flags.path) {
-                cmd.path_to_find.push_back(std::string(argv[i]));
+            if (arg.empty()) {
+                throw std::invalid_argument("Filter value cannot be empty");
             }
-            if (flags.size) {
-                cmd.size_to_find.push_back(std::string(argv[i]));
+            switch (current) {
+                case SearchFilter::Name:
+                    cmd.names_to_find.push_back(arg);
+                    break;
+                case SearchFilter::Extension:
+                    cmd.extensions_to_find.push_back(arg);
+                    break;
+                case SearchFilter::Path:
+                    cmd.path_to_find.push_back(arg);
+                    break;
+                case SearchFilter::Size:
+                    cmd.size_to_find.push_back(arg);
+                    break;
+                case SearchFilter::None:
+                    throw std::invalid_argument("Search filter missing");
             }
+            hasValue = true;
+        }
+        if (!hasValue) {
+            throw std::invalid_argument("Filter value missing");
         }
     }
     return cmd;
