@@ -35,8 +35,7 @@ ParsedCmd parseCommandLine(int argc, char** argv) {
     ParsedCmd cmd;
     cmd.argument = it->second;
     if (cmd.argument == Arguments::Help) {
-        std::cout << "Help page\n";
-        throw;
+        return cmd;
     }
     if (cmd.argument == Arguments::Scan && argc < 3) {
         throw std::invalid_argument("Usage: nurv --scan <path>");

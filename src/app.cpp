@@ -3,6 +3,7 @@
 #include "types.hpp"
 #include "saver.hpp"
 #include "search.hpp"
+#include "help_page.hpp"
 
 #include <vector>
 #include <chrono>
@@ -61,6 +62,10 @@ void App::processAllSearches(const std::vector<FileEntry>& loaded) {
 }
 
 void App::run() {
+    if (cmd.argument == Arguments::Help) {
+        printHelp();
+        return;
+    }
     if (cmd.argument == Arguments::Scan) {
         auto scanned = measureExecutionTime(scan, cmd.targetDirectory, cmd.threads_to_run);
         if (scanned.result.empty()) {
