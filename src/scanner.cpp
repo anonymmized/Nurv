@@ -130,7 +130,12 @@ void scan_once(NeedsForScan& data) {
 std::vector<FileEntry> scan(const std::vector<std::string>& targetDirectories, const std::optional<size_t>& threads_to_run) {
     NeedsForScan nfs;
     std::vector<std::thread> threads;
-    std::size_t threadCount = std::thread::hardware_concurrency();
+    size_t threadCount;
+    if (threads_to_run.has_value()) {
+        threadCount = *threads_to_run;
+    } else {
+        threadCount = std::thread::hardware_concurrency();
+    }
     if (threadCount == 0) {
         threadCount = 4;
     }
@@ -141,7 +146,7 @@ std::vector<FileEntry> scan(const std::vector<std::string>& targetDirectories, c
             continue;
         }
         if (nfs.visited.insert(dir).second) {
-            nfs.tasks.push(targetDir);
+            nfs.tasks.push(dir);
         }
     }
     try {

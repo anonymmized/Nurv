@@ -5,6 +5,8 @@
 #include "search.hpp"
 
 #include <vector>
+#include <chrono>
+#include <utility>
 #include <iostream>
 
 namespace {
@@ -23,6 +25,21 @@ namespace {
         for (const auto& match : matches) {
             std::cout << '\t' << match.file_path << '\n';
         }
+    }
+
+    template <typename T>
+    struct MeasureResult {
+        T result;
+        std::chrono::duration<double> elapsed;
+    };
+    
+    template <typename MeasureFunction, typename... Args>
+    auto measureExecutionTime(MeasureFunction&& function, Args&&... args) {
+        auto start = std::chrono::steady_clock::now();
+        auto result = std::forward<MeasureFunction>(function)(std::forward<Args>(args)...);
+        auto end = std::chrono::steady_clock::now();
+        std::chrono::duration<double> elapsed = end - start;
+        return MeasureResult<decltype(result)>{std::move(result), elapsed};
     }
 }
 
@@ -45,11 +62,12 @@ void App::processAllSearches(const std::vector<FileEntry>& loaded) {
 
 void App::run() {
     if (cmd.argument == Arguments::Scan) {
-        std::vector<FileEntry> scanned = scan(cmd.targetDirectory, cmd.thread_to_run);
-        if (scanned.empty()) {
+        auto scanned = measureExecutionTime(scan, cmd.targetDirectory, cmd.threads_to_run);
+        if (scanned.result.empty()) {
             throw std::runtime_error("There is no files in directory");
         }
-        saveToJson(scanned);
+        saveToJson(scanned.result);
+        std::cout << "Scan completed in " << scanned.elapsed.count() << " seconds\n";
     } else if (cmd.argument == Arguments::Search) {
         std::vector<FileEntry> loaded = loadFromJson();
         if (loaded.empty()) {
