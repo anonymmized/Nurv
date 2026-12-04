@@ -4,6 +4,7 @@
 #include <thread>
 #include <mutex>
 #include <queue>
+#include <stdexcept>
 #include <functional>
 #include <filesystem>
 #include <iostream>
@@ -69,6 +70,7 @@ namespace {
                 break;
             }
         }
+        scanResult.directory_scanned = !out_ec;
         return scanResult;
     }
 }
@@ -97,6 +99,9 @@ void scan_once(NeedsForScan& data) {
             {
                 std::lock_guard<std::mutex> lock(data.final_mtx);
                 data.final_vec.insert(data.final_vec.end(), scanResult.found.begin(), scanResult.found.end());
+                if (scanResult.directory_scanned) {
+                    ++data.dirs_scanned;
+                }
             }
 
             {
@@ -127,7 +132,7 @@ void scan_once(NeedsForScan& data) {
     }
 }
 
-std::vector<FileEntry> scan(const std::vector<std::string>& targetDirectories, const std::optional<size_t>& threads_to_run) {
+ScanReport scan(const std::vector<std::string>& targetDirectories, const std::optional<size_t>& threads_to_run) {
     NeedsForScan nfs;
     std::vector<std::thread> threads;
     size_t threadCount;
@@ -173,5 +178,19 @@ std::vector<FileEntry> scan(const std::vector<std::string>& targetDirectories, c
     for (const auto& error : nfs.errors) {
         std::cerr << "[ERROR] " << error.error_path << ": " << error.error.message() << '\n';
     }
-    return std::move(nfs.final_vec);
+    if (nfs.final_vec.empty() && !nfs.errors.empty()) {
+        throw std::runtime_error("Scan failed: no files indexed due to errors");
+    }
+    ScanReport report;
+    report.files = std::move(nfs.final_vec);
+    report.dirs_scanned = nfs.dirs_scanned;
+    report.errors_count = nfs.errors.size();
+    report.directories = targetDirectories;
+    for (const auto& file : report.files) {
+        if (file.size > std::numeric_limits<std::uintmax_t>::max() - report.total_size) {
+            throw std::overflow_error("Total size overflow");
+        }
+        report.total_size += file.size;
+    }
+    return report;
 }

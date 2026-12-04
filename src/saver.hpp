@@ -3,5 +3,5 @@
 #include "types.hpp"
 #include <vector>
 
-void saveToJson(const std::vector<FileEntry>& files_info);
+void saveToJson(const ScanReport& report);
 std::vector<FileEntry> loadFromJson();

@@ -6,9 +6,25 @@
 #include <iostream>
 #include <filesystem>
 #include <stdexcept>
+#include <unistd.h>
+#include <chrono>
+#include <ctime>
+#include <iomanip>
+#include <sstream>
+#include <cstdlib>
+#include <cerrno>
+#include <system_error>
 #include <nlohmann/json.hpp>
 
 namespace {
+    std::filesystem::path createTempDir(const std::filesystem::path& parent) {
+        std::string pattern = (parent / "tmp.XXXXXX").string();
+        if (::mkdtemp(pattern.data()) == nullptr) {
+            throw std::system_error(errno, std::generic_category(), "Failed to create temporary directory");
+        }
+        return std::filesystem::path(pattern);
+    }
+
     std::filesystem::path detectIndexPath() {
         const char* home_dir = std::getenv("HOME");
         if (home_dir == nullptr) {
@@ -21,7 +37,19 @@ namespace {
         #endif
     }
 
-    void createDir(const std::filesystem::path saveDir) {
+    std::string getCurrentDateTime() {
+        auto now = std::chrono::system_clock::now();
+        std::time_t time = std::chrono::system_clock::to_time_t(now);
+        std::tm utc{};
+        if (::gmtime_r(&time, &utc) == nullptr) {
+            throw std::runtime_error("Failed to get UTC time");
+        }
+        std::ostringstream stream;
+        stream << std::put_time(&utc, "%Y-%m-%dT%H:%M:%SZ");
+        return stream.str();
+    }
+
+    void createDir(const std::filesystem::path& saveDir) {
         std::error_code ec;
         std::filesystem::create_directories(saveDir, ec);
         if (ec) {
@@ -39,11 +67,17 @@ namespace {
         }
     }
 
-    nlohmann::json getLoadedJson(const std::vector<FileEntry>& filesInfo) {
+    nlohmann::json getLoadedJson(const ScanReport& scanReport) {
         nlohmann::json jsonContent;
-        //jsonContent["scanned_at"] = getCurrentStringDateTime();
-        jsonContent["files_found"] = filesInfo.size();
-        jsonContent["files"] = filesInfo;
+        jsonContent["index_version"] = INDEX_VERSION;
+        jsonContent["scanned_at"] = getCurrentDateTime();
+        jsonContent["directories"] = scanReport.directories;
+        jsonContent["files_found"] = scanReport.files.size();
+        jsonContent["directories_scanned"] = scanReport.dirs_scanned;
+        jsonContent["total_size"] = scanReport.total_size;
+        jsonContent["errors_count"] = scanReport.errors_count;
+        jsonContent["scan_duration"] = scanReport.scan_duration;
+        jsonContent["files"] = scanReport.files;
         return jsonContent;
     }
 
@@ -52,9 +86,20 @@ namespace {
         if (!file.is_open()) {
             throw std::runtime_error("Failed to open file: " + path.string());
         }
-        nlohmann::json data;
-        file >> data;
-        return data;
+        std::string line;
+        std::string content;
+        while (std::getline(file, line)) {
+            content += line;
+            content += '\n';
+        }
+        if (file.bad() || !file.eof()) {
+            throw std::runtime_error("Failed to read index: " + path.string());
+        }
+        try {
+            return nlohmann::json::parse(content);
+        } catch (const nlohmann::json::exception& e) {
+            throw std::runtime_error("Invalid index JSON: " + std::string(e.what()));
+        }
     }
 
 }
@@ -64,25 +109,63 @@ void to_json(nlohmann::json& json, const FileEntry& file) {
 }
 
 void from_json(const nlohmann::json& json, FileEntry& file) {
+    if (!json.is_object()) {
+        throw std::runtime_error("Invalid file entry");
+    }
+    if (!json.contains("path") || !json.contains("name") || !json.contains("extension") || !json.contains("size")) {
+        throw std::runtime_error("Missing file entry fields");
+    }
+    if (!json.at("path").is_string() || !json.at("name").is_string() || !json.at("extension").is_string()) {
+        throw std::runtime_error("Invalid file entry types");
+    }
+    if (!json.at("size").is_number_unsigned()) {
+        throw std::runtime_error("Invalid file size");
+    }
     file.file_path = json.at("path").get<std::string>();
     file.name = json.at("name").get<std::string>();
     file.extension = json.at("extension").get<std::string>();
     file.size = json.at("size").get<std::uintmax_t>();
+    if (file.file_path.empty() || file.name.empty()) {
+        throw std::runtime_error("Empty file path or name");
+    }
 }
 
-void saveToJson(const std::vector<FileEntry>& files_info) {
+void saveToJson(const ScanReport& report) {
     std::filesystem::path path_to_save = detectIndexPath();
     if (!dirIsCreated()) {
         createDir(path_to_save);
     }
-    nlohmann::json loadedJson = getLoadedJson(files_info);
+    nlohmann::json loadedJson = getLoadedJson(report);
     std::filesystem::path file_path = path_to_save / SAVE_FILE_NAME;
-    std::ofstream file(file_path);
-    if (!file.is_open()) {
-        throw std::runtime_error("Failed to open file: " + path_to_save.string());
+    auto temp_dir = createTempDir(path_to_save);
+    auto temp_path = temp_dir / SAVE_FILE_NAME;
+    temp_path += ".tmp";
+    try {
+        std::ofstream file(temp_path);
+        if (!file.is_open()) {
+            throw std::runtime_error("Failed to open file: " + temp_path.string());
+        }
+        file << loadedJson.dump(4);
+        if (file.fail()) {
+            throw std::runtime_error("Failed to write index");
+        }
+        file.flush();
+        if (file.fail()) {
+            throw std::runtime_error("Failed to flush index");
+        }
+        file.close();
+        if (file.fail()) {
+            throw std::runtime_error("Failed to close index");
+        }
+        std::filesystem::rename(temp_path, file_path);
+    } catch (...) {
+        std::error_code ec;
+        std::filesystem::remove_all(temp_dir, ec);
+        throw;
     }
-    file << loadedJson.dump(4);
-    std::cout << "All information about the files was saved to the file " << file_path.string();
+    std::error_code ec;
+    std::filesystem::remove(temp_dir, ec);
+    std::cout << "All information about the files was saved to the file " << file_path.string() << '\n';
 }
 
 std::vector<FileEntry> loadFromJson() {
@@ -91,6 +174,24 @@ std::vector<FileEntry> loadFromJson() {
         throw std::runtime_error("There is no Nurv index directory");
     }
     std::filesystem::path file_path = path_from_load / SAVE_FILE_NAME;
-    nlohmann::json loadedFiles = loadJsonFromFile(file_path);
+    auto loadedFiles = loadJsonFromFile(file_path);
+    if (!loadedFiles.is_object()) {
+        throw std::runtime_error("Invalid index structure");
+    }
+    if (!loadedFiles.contains("files") || !loadedFiles.contains("files_found")) {
+        throw std::runtime_error("Missing index fields");
+    }
+    if (!loadedFiles.at("files").is_array() || !loadedFiles.at("files_found").is_number_unsigned()) {
+        throw std::runtime_error("Invalid index field types");
+    }
+    if (loadedFiles.at("files_found").get<std::uintmax_t>() != loadedFiles.at("files").size()) {
+        throw std::runtime_error("Index file count mismatch");
+    }
+    if (!loadedFiles.contains("index_version") || !loadedFiles.at("index_version").is_number_unsigned()) {
+        throw std::runtime_error("Invalid index version. Please rescan");
+    }
+    if (loadedFiles.at("index_version") != INDEX_VERSION) {
+        throw std::runtime_error("Unsupported index version. Please rescan");
+    }
     return loadedFiles.at("files").get<std::vector<FileEntry>>();
 }

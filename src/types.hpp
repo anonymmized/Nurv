@@ -13,9 +13,19 @@ struct FileEntry {
     std::uintmax_t size;
 };
 
+struct ScanReport {
+    std::vector<FileEntry> files;
+    std::vector<std::string> directories;
+    size_t dirs_scanned = 0;
+    std::uintmax_t total_size = 0;
+    size_t errors_count = 0;
+    double scan_duration = 0.0;
+};
+
 void to_json(nlohmann::json& json, const FileEntry& file);
 void from_json(const nlohmann::json& json, FileEntry& file);
 
+inline constexpr int INDEX_VERSION = 1;
 inline constexpr std::string      SAVE_FILE_NAME  = "index.json";
 inline constexpr std::string_view LINUX_SAVE_PATH = ".local/share/Nurv/";
 inline constexpr std::string_view MACOS_SAVE_PATH = "Library/Application Support/Nurv/";

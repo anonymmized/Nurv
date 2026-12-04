@@ -75,16 +75,11 @@ void App::run() {
     }
     if (cmd.argument == Arguments::Scan) {
         auto scanned = measureExecutionTime(scan, cmd.targetDirectory, cmd.threads_to_run);
-        if (scanned.result.empty()) {
-            throw std::runtime_error("There is no files in directory");
-        }
+        scanned.result.scan_duration = scanned.elapsed.count();
         saveToJson(scanned.result);
         std::cout << "Scan completed in " << scanned.elapsed.count() << " seconds\n";
     } else if (cmd.argument == Arguments::Search) {
         std::vector<FileEntry> loaded = loadFromJson();
-        if (loaded.empty()) {
-            throw std::runtime_error("There are no scanning sessions before");
-        }
         if (cmd.names_to_find.empty() && cmd.extensions_to_find.empty() && cmd.path_to_find.empty() && cmd.size_to_find.empty()) {
             throw std::invalid_argument("At least one filtering arguments must be selected");
         }

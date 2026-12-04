@@ -9,6 +9,8 @@
 #include <string>
 
 namespace {
+    constexpr std::size_t MAX_THREADS = 64;
+
     enum class SearchFilter {
         None,
         Name,
@@ -59,6 +61,9 @@ ParsedCmd parseCommandLine(int argc, char** argv) {
                 size_t threads_count;
                 auto [ptr, ec] = std::from_chars(possible_arg.data(), possible_arg.data() + possible_arg.size(), threads_count);
                 if (ec == std::errc{} && ptr == possible_arg.data() + possible_arg.size() && threads_count > 0) {
+                    if (threads_count > MAX_THREADS) {
+                        throw std::invalid_argument("Maximum number of threads is 64");
+                    }
                     cmd.threads_to_run = threads_count;
                 } else {
                     throw std::invalid_argument("Incorrect number");

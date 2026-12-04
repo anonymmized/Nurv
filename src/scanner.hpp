@@ -24,6 +24,7 @@ struct ScanResult {
     std::vector<FileEntry> found;
     std::vector<ScanError> errors;
     std::vector<std::filesystem::path> found_dirs;
+    bool directory_scanned = false;
 };
 
 struct NeedsForScan {
@@ -36,9 +37,9 @@ struct NeedsForScan {
     std::mutex errors_mtx;
     std::condition_variable cv;
     size_t activeWorkers = 0;
-
+    size_t dirs_scanned = 0;
     std::exception_ptr fatalError = nullptr;
     bool stop = false;
 };
 
-std::vector<FileEntry> scan(const std::vector<std::string>& targetDirectories, const std::optional<size_t>& threads_to_run);
+ScanReport scan(const std::vector<std::string>& targetDirectories, const std::optional<size_t>& threads_to_run);
