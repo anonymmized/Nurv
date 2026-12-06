@@ -32,7 +32,9 @@ ParsedCmd parseCommandLine(int argc, char** argv) {
         {"-h", Arguments::Help},
         {"--help", Arguments::Help},
         {"--stats", Arguments::Stats},
-        {"-st", Arguments::Stats}
+        {"-st", Arguments::Stats},
+        {"--version", Arguments::Version},
+        {"-v", Arguments::Version}
     };
     auto it = commands.find(argv[1]);
     if (it == commands.end()) {
@@ -40,6 +42,12 @@ ParsedCmd parseCommandLine(int argc, char** argv) {
     }
     ParsedCmd cmd;
     cmd.argument = it->second;
+    if (cmd.argument == Arguments::Version) {
+        if (argc != 2) {
+            throw std::invalid_argument("Usage: nurv --version");
+        }
+        return cmd;
+    }
     if (cmd.argument == Arguments::Help) {
         return cmd;
     }
@@ -99,7 +107,13 @@ ParsedCmd parseCommandLine(int argc, char** argv) {
             {"--path", SearchFilter::Path},
             {"--size", SearchFilter::Size}
         };
+        static const std::unordered_map<std::string, SortType> sortTypes = {
+            {"name", SortType::Name},
+            {"size", SortType::Size},
+            {"path", SortType::Path}
+        };
         bool hasValue = false;
+        bool hasFilter = false;
         SearchFilter current = SearchFilter::None;
         for (int i = 2; i < argc; i++) {
             std::string arg = argv[i];
@@ -110,6 +124,47 @@ ParsedCmd parseCommandLine(int argc, char** argv) {
                 }
                 current = it->second;
                 hasValue = false;
+                continue;
+            }
+            if (arg == "--sort" || arg == "--limit" || arg == "--reverse") {
+                if (current != SearchFilter::None && !hasValue) {
+                    throw std::invalid_argument("Filter value missing");
+                }
+                current = SearchFilter::None;
+                hasValue = false;
+                if (arg == "--sort") {
+                    if (cmd.sort_type != SortType::None) {
+                        throw std::invalid_argument("Duplicate sort argument");
+                    }
+                    if (i + 1 >= argc) {
+                        throw std::invalid_argument("Sort type missing");
+                    }
+                    std::string value = argv[++i];
+                    auto sortIt = sortTypes.find(value);
+                    if (sortIt == sortTypes.end()) {
+                        throw std::invalid_argument("Invalid sort type. Use: name, size, path");
+                    }
+                    cmd.sort_type = sortIt->second;
+                } else if (arg == "--limit") {
+                    if (cmd.limit.has_value()) {
+                        throw std::invalid_argument("Duplicate limit argument");
+                    }
+                    if (i + 1 >= argc) {
+                        throw std::invalid_argument("Limit value missing");
+                    }
+                    std::string value = argv[++i];
+                    size_t limit = 0;
+                    auto [ptr, ec] = std::from_chars(value.data(), value.data() + value.size(), limit);
+                    if (ec != std::errc{} || ptr != value.data() + value.size() || limit == 0) {
+                        throw std::invalid_argument("Limit must be a positive integer");
+                    }
+                    cmd.limit = limit;
+                } else if (arg == "--reverse") {
+                    if (cmd.reverse) {
+                        throw std::invalid_argument("Duplicate reverse argument");
+                    }
+                    cmd.reverse = true;
+                }
                 continue;
             }
             if (arg.starts_with("-")) {
@@ -135,9 +190,16 @@ ParsedCmd parseCommandLine(int argc, char** argv) {
                     throw std::invalid_argument("Search filter missing");
             }
             hasValue = true;
+            hasFilter = true;
         }
-        if (!hasValue) {
+        if (current != SearchFilter::None && !hasValue) {
             throw std::invalid_argument("Filter value missing");
+        }
+        if (!hasFilter) {
+            throw std::invalid_argument("At least one search filter is required");
+        }
+        if (cmd.reverse && cmd.sort_type == SortType::None) {
+            throw std::invalid_argument("--reverse requires --sort");
         }
     }
     return cmd;

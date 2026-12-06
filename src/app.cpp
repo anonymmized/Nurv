@@ -7,6 +7,8 @@
 #include "stats.hpp"
 
 #include <vector>
+#include <algorithm>
+#include <optional>
 #include <chrono>
 #include <utility>
 #include <iostream>
@@ -14,6 +16,33 @@
 #include <unordered_set>
 
 namespace {
+    void sortMatches(std::vector<FileEntry>& files, SortType type, bool reverse) {
+        if (type == SortType::None) {
+            return;
+        }
+        std::sort(files.begin(), files.end(), [type](const FileEntry& a, const FileEntry& b) {
+            switch (type) {
+                case SortType::Name:
+                    if (a.name != b.name) {
+                        return a.name < b.name;
+                    }
+                    break;
+                case SortType::Size:
+                    if (a.size != b.size) {
+                        return a.size < b.size;
+                    }
+                    break;
+                case SortType::Path:
+                case SortType::None:
+                    break;
+            }
+            return a.file_path < b.file_path;
+        });
+        if (reverse) {
+            std::reverse(files.begin(), files.end());
+        }
+    }
+
     template <typename SearchFunction>
     std::vector<FileEntry> processSearch(const std::vector<FileEntry>& files, const std::vector<std::string>& targets, SearchFunction searchFunction) {
         std::vector<FileEntry> finalFound;
@@ -29,10 +58,15 @@ namespace {
         return finalFound;
     }
     
-    void printMatches(const std::vector<FileEntry>& matches) {
-        std::cout << "Found " << matches.size() << " matches\n";
-        for (const auto& match : matches) {
-            std::cout << '\t' << match.file_path << '\n';
+    void printMatches(const std::vector<FileEntry>& matches, const std::optional<size_t>& limit) {
+        const auto count = std::min(matches.size(), limit.value_or(matches.size()));
+        std::cout << "Found " << matches.size() << " matches";
+        if (count < matches.size()) {
+            std::cout << " (showing " << count << ")\n";
+        }
+        std::cout << '\n';
+        for (size_t i = 0; i < count; i++) {
+            std::cout << '\t' << matches[i].file_path << '\n';
         }
     }
 
@@ -66,10 +100,15 @@ void App::processAllSearches(const std::vector<FileEntry>& loaded) {
     if (!cmd.size_to_find.empty()) { 
         allFoundMatches = processSearch(allFoundMatches, cmd.size_to_find, searchBySize);
     }
-    printMatches(allFoundMatches);
+    sortMatches(allFoundMatches, cmd.sort_type, cmd.reverse);
+    printMatches(allFoundMatches, cmd.limit);
 }
 
 void App::run() {
+    if (cmd.argument == Arguments::Version) {
+        std::cout << "Nurv v" << APP_VERSION << '\n';
+        return;
+    }
     if (cmd.argument == Arguments::Help) {
         printHelp();
         return;

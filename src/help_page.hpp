@@ -12,6 +12,8 @@ USAGE:
 COMMANDS:
     --scan,   -sc    Scan and index directories
     --search, -sr    Search files in the saved index
+    --stats,   -st   Display index statistics
+    --version, -v    Display application version
     --help,   -h     Display this help page
 
 SCAN OPTIONS:
@@ -24,6 +26,9 @@ SEARCH OPTIONS:
     --ext  <ext>     Search by file extension
     --path <path>    Search by file path
     --size <size>    Search by file size
+    --sort <type>    Sort by name, size or path
+    --reverse        Reverse sorting order
+    --limit <n>      Limit displayed results
 
 SIZE OPERATORS:
     >                Greater than
