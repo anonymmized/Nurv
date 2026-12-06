@@ -7,7 +7,8 @@ enum class Arguments {
     Scan,
     Search,
     Help,
-    Threads
+    Threads,
+    Stats
 };
 
 struct ParsedCmd {

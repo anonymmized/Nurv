@@ -4,4 +4,4 @@
 #include <vector>
 
 void saveToJson(const ScanReport& report);
-std::vector<FileEntry> loadFromJson();
+IndexData loadFromJson();

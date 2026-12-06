@@ -168,7 +168,7 @@ void saveToJson(const ScanReport& report) {
     std::cout << "All information about the files was saved to the file " << file_path.string() << '\n';
 }
 
-std::vector<FileEntry> loadFromJson() {
+IndexData loadFromJson() {
     std::filesystem::path path_from_load = detectIndexPath();
     if (!dirIsCreated()) {
         throw std::runtime_error("There is no Nurv index directory");
@@ -193,5 +193,14 @@ std::vector<FileEntry> loadFromJson() {
     if (loadedFiles.at("index_version") != INDEX_VERSION) {
         throw std::runtime_error("Unsupported index version. Please rescan");
     }
-    return loadedFiles.at("files").get<std::vector<FileEntry>>();
+    IndexData data;
+    data.index_version = loadedFiles.at("index_version").get<int>();
+    data.scanned_at = loadedFiles.at("scanned_at").get<std::string>();
+    data.report.files = loadedFiles.at("files").get<std::vector<FileEntry>>();
+    data.report.directories = loadedFiles.at("directories").get<std::vector<std::string>>();
+    data.report.dirs_scanned = loadedFiles.at("directories_scanned").get<size_t>();
+    data.report.total_size = loadedFiles.at("total_size").get<std::uintmax_t>();
+    data.report.errors_count = loadedFiles.at("errors_count").get<size_t>();
+    data.report.scan_duration = loadedFiles.at("scan_duration").get<double>();
+    return data;
 }

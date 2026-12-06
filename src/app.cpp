@@ -4,6 +4,7 @@
 #include "saver.hpp"
 #include "search.hpp"
 #include "help_page.hpp"
+#include "stats.hpp"
 
 #include <vector>
 #include <chrono>
@@ -73,16 +74,21 @@ void App::run() {
         printHelp();
         return;
     }
+    if (cmd.argument == Arguments::Stats) {
+        auto loaded = loadFromJson();
+        printStats(loaded);
+        return;
+    }
     if (cmd.argument == Arguments::Scan) {
         auto scanned = measureExecutionTime(scan, cmd.targetDirectory, cmd.threads_to_run);
         scanned.result.scan_duration = scanned.elapsed.count();
         saveToJson(scanned.result);
         std::cout << "Scan completed in " << scanned.elapsed.count() << " seconds\n";
     } else if (cmd.argument == Arguments::Search) {
-        std::vector<FileEntry> loaded = loadFromJson();
+        auto loaded = loadFromJson();
         if (cmd.names_to_find.empty() && cmd.extensions_to_find.empty() && cmd.path_to_find.empty() && cmd.size_to_find.empty()) {
             throw std::invalid_argument("At least one filtering arguments must be selected");
         }
-        processAllSearches(loaded);
+        processAllSearches(loaded.report.files);
     }
 }

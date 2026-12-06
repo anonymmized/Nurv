@@ -22,6 +22,12 @@ struct ScanReport {
     double scan_duration = 0.0;
 };
 
+struct IndexData {
+    int index_version = 0;
+    std::string scanned_at;
+    ScanReport report;
+};
+
 void to_json(nlohmann::json& json, const FileEntry& file);
 void from_json(const nlohmann::json& json, FileEntry& file);
 

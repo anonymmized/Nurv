@@ -31,6 +31,8 @@ ParsedCmd parseCommandLine(int argc, char** argv) {
         {"-sr", Arguments::Search},
         {"-h", Arguments::Help},
         {"--help", Arguments::Help},
+        {"--stats", Arguments::Stats},
+        {"-st", Arguments::Stats}
     };
     auto it = commands.find(argv[1]);
     if (it == commands.end()) {
@@ -39,6 +41,12 @@ ParsedCmd parseCommandLine(int argc, char** argv) {
     ParsedCmd cmd;
     cmd.argument = it->second;
     if (cmd.argument == Arguments::Help) {
+        return cmd;
+    }
+    if (cmd.argument == Arguments::Stats) {
+        if (argc != 2) {
+            throw std::invalid_argument("Usage: nurv --stats");
+        }
         return cmd;
     }
     if (cmd.argument == Arguments::Scan && argc < 3) {
