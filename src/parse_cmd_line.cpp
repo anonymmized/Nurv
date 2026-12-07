@@ -1,4 +1,5 @@
 #include "parse_cmd_line.hpp"
+#include "types.hpp"
 
 #include <unordered_map>
 #include <system_error>
@@ -9,8 +10,6 @@
 #include <string>
 
 namespace {
-    constexpr std::size_t MAX_THREADS = 64;
-
     enum class SearchFilter {
         None,
         Name,

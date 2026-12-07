@@ -33,6 +33,7 @@ void to_json(nlohmann::json& json, const FileEntry& file);
 void from_json(const nlohmann::json& json, FileEntry& file);
 
 inline constexpr int INDEX_VERSION = 1;
+inline constexpr size_t MAX_THREADS = 64;
 inline constexpr std::string_view APP_VERSION = "1.0.0";
 inline constexpr std::string      SAVE_FILE_NAME  = "index.json";
 inline constexpr std::string_view LINUX_SAVE_PATH = ".local/share/Nurv/";

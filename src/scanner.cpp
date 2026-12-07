@@ -8,6 +8,8 @@
 #include <functional>
 #include <filesystem>
 #include <iostream>
+#include <limits>
+#include <algorithm>
 
 namespace {
     std::optional<FileEntry> getFileEntry(const std::filesystem::directory_entry& entry, std::error_code& ec) {
@@ -144,6 +146,7 @@ ScanReport scan(const std::vector<std::string>& targetDirectories, const std::op
     if (threadCount == 0) {
         threadCount = 4;
     }
+    threadCount = std::min(threadCount, MAX_THREADS);
     for (const auto& targetDir : targetDirectories) {
         std::error_code ec;
         auto dir = std::filesystem::canonical(targetDir, ec);

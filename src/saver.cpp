@@ -2,6 +2,10 @@
 #include "types.hpp"
 
 #include <string>
+#include <cmath>
+#include <limits>
+#include <cstddef>
+#include <cstdint>
 #include <fstream>
 #include <iostream>
 #include <filesystem>
@@ -193,6 +197,34 @@ IndexData loadFromJson() {
     if (loadedFiles.at("index_version") != INDEX_VERSION) {
         throw std::runtime_error("Unsupported index version. Please rescan");
     }
+    if (!loadedFiles.contains("scanned_at") || !loadedFiles.at("scanned_at").is_string() || loadedFiles.at("scanned_at").get<std::string>().empty()) {
+        throw std::runtime_error("Invalid scan timestamp");
+    }
+    if (!loadedFiles.at("directories") || !loadedFiles.at("directories").is_array()) {
+        throw std::runtime_error("Invalid scan directories");
+    }
+    for (const auto& directory : loadedFiles.at("directories")) {
+        if (!directory.is_string() || directory.get<std::string>().empty()) {
+            throw std::runtime_error("Invalid directory path");
+        }
+    }
+    for (const auto* field : {"directories_scanned", "total_size", "errors_count"}) {
+        if (!loadedFiles.contains(field) || !loadedFiles.at(field).is_number_unsigned()) {
+            throw std::runtime_error("Invalid index field: " + std::string(field));
+        }
+    }
+    if (!loadedFiles.contains("scan_duration") || !loadedFiles.at("scan_duration").is_number()) {
+        throw std::runtime_error("Invalid scan duration");
+    }
+    double duration = loadedFiles.at("scan_duration").get<double>();
+    if (!std::isfinite(duration) || duration < 0.0) {
+        throw std::runtime_error("Invalid scan duration");
+    }
+    for (const auto* field : {"directories_scanned", "errors_count"}) {
+        if (loadedFiles.at(field).get<std::uintmax_t>() > std::numeric_limits<size_t>::max()) {
+            throw std::runtime_error("Index field overflow: " + std::string(field));
+        }
+    }
     IndexData data;
     data.index_version = loadedFiles.at("index_version").get<int>();
     data.scanned_at = loadedFiles.at("scanned_at").get<std::string>();
@@ -202,5 +234,15 @@ IndexData loadFromJson() {
     data.report.total_size = loadedFiles.at("total_size").get<std::uintmax_t>();
     data.report.errors_count = loadedFiles.at("errors_count").get<size_t>();
     data.report.scan_duration = loadedFiles.at("scan_duration").get<double>();
+    std::uintmax_t calculatedSize = 0;
+    for (const auto& file : data.report.files) {
+        if (file.size > std::numeric_limits<std::uintmax_t>::max() - calculatedSize) {
+            throw std::overflow_error("Index total size overflow");
+        }
+        calculatedSize += file.size;
+    }
+    if (calculatedSize != data.report.total_size) {
+        throw std::runtime_error("Index total size mismatch");
+    }
     return data;
 }
