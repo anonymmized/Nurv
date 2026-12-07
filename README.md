@@ -274,3 +274,7 @@ Search results represent the last saved scan.
 - [ ] Advanced search expressions
 - [ ] Improved memory efficiency
 
+## License
+
+Nurv is licensed under the MIT License.
+See [LICENSE](LICENSE) for details.

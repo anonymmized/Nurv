@@ -1,0 +1,131 @@
+
+name: Nurv Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build ${{ matrix.platform }}
+
+    runs-on: ${{ matrix.os }}
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            platform: linux-x86_64
+
+          - os: macos-15
+            platform: macos-arm64
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake g++ nlohmann-json3-dev python3
+
+      - name: Install macOS dependencies
+        if: runner.os == 'macOS'
+        run: brew install nlohmann-json
+
+      - name: Configure
+        run: |
+          cmake -S . -B build \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_CXX_FLAGS="-Werror" \
+            -DBUILD_TESTING=ON
+
+      - name: Build
+        run: cmake --build build --parallel
+
+      - name: Run tests
+        run: ctest --test-dir build --output-on-failure
+
+      - name: Verify version
+        run: |
+          test "$(./build/nurv --version)" = "Nurv ${GITHUB_REF_NAME}"
+
+      - name: Package
+        env:
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          NAME="nurv-${GITHUB_REF_NAME}-${PLATFORM}"
+
+          mkdir -p dist
+
+          cmake --install build --prefix "$PWD/package"
+
+          cp package/bin/nurv package/
+          rm -r package/bin
+
+          cp LICENSE README.md package/
+
+          mkdir -p package/third-party
+
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            cp /usr/share/doc/nlohmann-json3-dev/copyright \
+              package/third-party/nlohmann-json.txt
+          else
+            PREFIX="$(brew --prefix nlohmann-json)"
+            cp "$PREFIX/LICENSE.MIT" package/third-party/
+
+            if [ -f "$PREFIX/README.md" ]; then
+              cp "$PREFIX/README.md" package/third-party/
+            fi
+          fi
+
+          tar -czf "dist/${NAME}.tar.gz" -C package .
+
+      - name: Upload archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: nurv-${{ matrix.platform }}
+          path: dist/*.tar.gz
+          if-no-files-found: error
+
+  release:
+    name: Publish GitHub Release
+
+    needs: build
+    runs-on: ubuntu-24.04
+
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download archives
+        uses: actions/download-artifact@v4
+        with:
+          pattern: nurv-*
+          path: dist
+          merge-multiple: true
+
+      - name: Generate checksums
+        run: |
+          cd dist
+          sha256sum *.tar.gz > SHA256SUMS.txt
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            --repo "$GITHUB_REPOSITORY" \
+            --verify-tag \
+            --title "Nurv $GITHUB_REF_NAME" \
+            --generate-notes \
+            dist/*
+
