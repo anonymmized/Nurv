@@ -62,10 +62,10 @@ namespace {
         const auto count = std::min(matches.size(), limit.value_or(matches.size()));
         std::cout << "Found " << matches.size() << " matches";
         if (count < matches.size()) {
-            std::cout << " (showing " << count << ")\n";
+            std::cout << " (showing " << count << ")";
         }
         std::cout << '\n';
-        for (size_t i = 0; i < count; i++) {
+        for (size_t i = 0; i < count; ++i) {
             std::cout << '\t' << matches[i].file_path << '\n';
         }
     }

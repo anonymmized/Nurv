@@ -200,7 +200,7 @@ IndexData loadFromJson() {
     if (!loadedFiles.contains("scanned_at") || !loadedFiles.at("scanned_at").is_string() || loadedFiles.at("scanned_at").get<std::string>().empty()) {
         throw std::runtime_error("Invalid scan timestamp");
     }
-    if (!loadedFiles.at("directories") || !loadedFiles.at("directories").is_array()) {
+    if (!loadedFiles.contains("directories") || !loadedFiles.at("directories").is_array()) {
         throw std::runtime_error("Invalid scan directories");
     }
     for (const auto& directory : loadedFiles.at("directories")) {

@@ -1,0 +1,6 @@
+/build/
+/src/main
+/tests/unit_search
+/__pycache__/
+*.pyc
+.DS_Store
