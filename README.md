@@ -54,9 +54,7 @@ sudo apt install build-essential cmake nlohmann-json3-dev
 git clone https://github.com/anonymmized/Nurv.git
 cd Nurv
 
-cmake -S . -B build/release \
-    -DCMAKE_BUILD_TYPE=Release \
-    -DBUILD_TESTING=OFF
+cmake -S . -B build/release -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
 
 cmake --build build/release --parallel
 ```
@@ -223,9 +221,7 @@ Nurv includes:
 Build and run all test suites:
 
 ```bash
-cmake -S . -B build/debug \
-    -DCMAKE_BUILD_TYPE=Debug \
-    -DBUILD_TESTING=ON
+cmake -S . -B build/debug -DCMAKE_BUILD_TYPE=Debug -DBUILD_TESTING=ON
 
 cmake --build build/debug --parallel
 
